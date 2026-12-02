@@ -132,6 +132,9 @@ Or with Docker (`../Dockerfile`): `docker build -t sailing-network .`, then
 `docker run -p 8787:8787 -v sailing-data:/data --env-file .env sailing-network`, and run
 the two seeds once with `docker exec`.
 
+On a VPS: `../compose.yaml` runs that image behind Caddy, which gets the https
+certificate. `../docs/deploy-vps.md` has every step, from an empty server.
+
 What to know before going online:
 
 - **Start from a clean database.** Never copy `server/sailing.db`: it holds the demo
@@ -143,9 +146,12 @@ What to know before going online:
 - **One instance only.** SQLite has one writer and friend games live in the memory of
   the process (`rooms.mjs`): a second instance would not see them, and a restart or a
   redeploy ends the games in progress.
-- **HTTPS and compression come from the host's proxy.** The session cookie is
-  `secure`, so the site must be reached over https; the server does not compress, and
-  the main script is 2.5 MB (about 340 kB gzipped).
-- **Back up the database file** (`SN_DB_PATH`, plus its `-wal` file): nothing does it yet.
+- **HTTPS comes from the proxy in front** (Caddy in `compose.yaml`, or the host's own).
+  The session cookie is `secure`, so the site must be reached over https. The server
+  compresses its own answers (`compress.mjs`).
+- **Back up the database with `node server/backup.mjs`**, not by copying the file while
+  the server writes. It keeps the newest copies in a `backups` folder next to the
+  database (`SN_BACKUP_DIR`, `SN_BACKUP_KEEP`); nothing runs it by itself, so put it in
+  cron, and copy the files off the server too.
 
 

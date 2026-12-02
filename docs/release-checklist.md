@@ -14,15 +14,19 @@ looked at today (no `gh` here; on 2026-11-11 it did not start: account billing).
 - [x] **Database:** production starts from a clean one (`seed:cards` + `seed:admin`).
       That also leaves out the 40 bots, the demo accounts and the made-up games.
 - [x] **Replays:** public by link; the players' names and the chat show to whoever has it.
-- [ ] **Hosting target:** chosen last. It needs one persistent disk.
+- [x] **Hosting target:** a VPS (2026-12-02): one server, Docker, Caddy for https.
+      Which provider and which domain are still to pick.
 - [ ] **Bots online:** a clean database has none. If they are ever seeded in production
       they must show as bots: today nothing in the API or the pages tells them apart.
 
 ## Blockers
 
-- [ ] **Deploy.** Pick the host, copy `public/cards` there (2,973 files, 666 MB,
-      `SN_CARDS_DIR`), set up database backups, try the Docker image (never built: no
-      Docker here), and get CI running.
+- [ ] **Deploy.** The files and the steps are ready (`compose.yaml`, `deploy/Caddyfile`,
+      `server/backup.mjs`, `docs/deploy-vps.md`) and none has run on a server: buy the
+      VPS and the domain, then follow the guide. The Docker image was never built (no
+      Docker here); the files it holds were started by hand in production mode, and CI
+      has a job that builds and starts it. CI itself did not start on 2026-11-11
+      (account billing): not looked at since.
 - [ ] **Legal pages: read them, and fill in who runs the site.** Privacy and Terms are
       written from what the code does, not by a lawyer. Set `SN_OPERATOR` and
       `SN_CONTACT_EMAIL`; decide the minimum age and the governing law, which they do

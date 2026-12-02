@@ -645,6 +645,30 @@ unchanged (lockstep, the whole game in both browsers).
   (`server/compress.mjs`: brotli or gzip; files once and kept, API answers
   each time) and `/api/cards` carries an ETag, so a reload costs a 304.
 
+## Going online — one VPS (2026-12-02)
+- **Shape**: `compose.yaml` at the root runs the Dockerfile's image (`app`) behind
+  Caddy (`deploy/Caddyfile`), which gets the https certificate for `SN_DOMAIN`.
+  `docs/deploy-vps.md` is the guide, from an empty server. One `.env` at the root
+  serves both Docker (`SN_DOMAIN`, `SN_DATA_DIR`) and the server.
+- **`compose.yaml` fixes** `SN_DB_PATH`, `SN_CARDS_DIR`, `TRUST_PROXY=1` and the
+  port: they describe the container, so `.env` cannot get them wrong. A second
+  proxy in front (a CDN) means `TRUST_PROXY=2` there, or every visitor shares
+  one rate limit.
+- **Data folder** (`/srv/sailing/data` on the server, `/data` inside): database,
+  `backups/`, `cards/`. Owned by user 1000, the one the container runs as.
+  `SN_CARDS_DIR` must exist or the server refuses to start.
+- **Backups**: `node server/backup.mjs` (`VACUUM INTO`, then SQLite's check on
+  the copy, then the oldest copies go). Never copy the `.db` by hand while the
+  server runs. The check goes through the same connection (attach, detach): on
+  Windows a libsql connection keeps its file locked after `close()`, for the
+  life of the process, so a test must not open a file it later deletes.
+- **No Docker on this PC.** The image was never built here. The stand-in is the
+  image's file set laid out by hand and started in production mode (a script
+  in the session's scratchpad, not in the repo), plus the `image` job in CI.
+  Until one of the two real runs happens, `compose.yaml` and the Caddyfile are
+  unproven.
+- `package.json` has no `backup` script on purpose: call the file with `node`.
+
 ## QA bot — automatic, repeatable bug hunter (`npm run qa:bot`)
 `scripts/qa-bot.mjs` (Playwright; dev server must be up). Two parts:
 - **Player**: plays complete board-auto games with seeded random LEGAL moves
