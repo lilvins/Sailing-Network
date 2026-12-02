@@ -25,3 +25,33 @@ jobs:
         run: npm run test:api
       - name: Production build
         run: npm run build
+
+  # The Docker image a VPS runs: it must build, start from an empty disk and answer.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t sailing-network .
+      - name: Start it on an empty data folder
+        run: |
+          mkdir -p data/cards
+          sudo chown -R 1000:1000 data
+          docker run -d --name sn -p 8787:8787 -v "$PWD/data:/data" \
+            -e COOKIE_SECRET="$(openssl rand -hex 32)" -e SN_CARDS_DIR=/data/cards sailing-network
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8787/api/health && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8787/api/health
+      - name: The site, the card list, the rules engine, a backup
+        run: |
+          curl -fsS http://127.0.0.1:8787/ | grep -qi "<!doctype html>"
+          docker exec sn node server/seed-cards.mjs
+          docker exec sn node -e "import('./server/engine.mjs').then((m) => m.loadEngine()).then((e) => { if (typeof e.createGame !== 'function') process.exit(1); })"
+          docker exec sn node server/backup.mjs
+          sudo ls data/backups | grep -q "^sailing-.*\.db$"
+      - name: Server log
+        if: always()
+        run: docker logs sn

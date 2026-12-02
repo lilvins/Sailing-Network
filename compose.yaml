@@ -1,0 +1,50 @@
+# Sailing Network on one VPS: the app, and Caddy in front of it for https.
+#
+#   cp .env.example .env        # fill it in: SN_DOMAIN, COOKIE_SECRET, ...
+#   docker compose up -d --build
+#
+# Every step, from an empty server to the site online: docs/deploy-vps.md
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    # Fixed by this file, whatever .env says: where things are inside the container,
+    # and that exactly one proxy (Caddy) sits in front.
+    environment:
+      NODE_ENV: production
+      SN_API_PORT: "8787"
+      SN_DB_PATH: /data/sailing.db
+      SN_CARDS_DIR: /data/cards
+      TRUST_PROXY: "1"
+    # The one folder that must survive: the database, its backups, the card images.
+    # The container writes as user 1000, so the folder must belong to that user.
+    volumes:
+      - ${SN_DATA_DIR:-/srv/sailing/data}:/data
+    # Reached only through Caddy: the port is not opened on the server itself.
+    expose:
+      - "8787"
+    stop_grace_period: 20s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      SN_DOMAIN: ${SN_DOMAIN:?Set SN_DOMAIN in .env to the name of the site, like play.example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # the https certificates: losing them only means asking for new ones
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

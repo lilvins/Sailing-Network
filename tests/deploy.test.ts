@@ -1,6 +1,6 @@
 // What production relies on: the settings check (config.mjs) and the site
 // served by the API (static.mjs). Run with the unit tests (npm run test:unit).
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,6 +14,8 @@ import { limit, registerSecurityHeaders } from "../server/security.mjs";
 import { pickEncoding, registerCompression } from "../server/compress.mjs";
 import { buildEngine } from "../server/engineBuild.mjs";
 import { cardFaceSvg, wrap } from "../server/cardFace.mjs";
+import { backup, backupName } from "../server/backup.mjs";
+import { createClient } from "@libsql/client";
 
 const SECRET = "x".repeat(40);
 const site = mkdtempSync(join(tmpdir(), "sn-site-"));
@@ -280,5 +282,44 @@ describe("the rules engine as the server runs it (engineBuild.mjs)", () => {
     const app = Fastify();
     registerStatic(app, { dir: site, cardsDir: cards });
     expect((await app.inject({ method: "GET", url: "/_server/engine.mjs" })).statusCode).toBe(404);
+  });
+});
+
+describe("a copy of the database (backup.mjs)", () => {
+  const folder = mkdtempSync(join(tmpdir(), "sn-backup-"));
+  const dbPath = join(folder, "sailing.db");
+  const dir = join(folder, "backups");
+  // Windows keeps a database file locked after its connection is closed: there the
+  // folder stays in the temp directory.
+  afterAll(() => { try { rmSync(folder, { recursive: true, force: true }); } catch { /* still locked */ } });
+  const live = createClient({ url: pathToFileURL(dbPath).href, intMode: "number" });
+  afterAll(() => live.close());
+
+  it("copies everything while the database is open and being written", async () => {
+    await live.execute("PRAGMA journal_mode = WAL");
+    await live.execute("CREATE TABLE captains (name TEXT)");
+    for (let i = 0; i < 50; i++) await live.execute({ sql: "INSERT INTO captains VALUES (?)", args: [`captain ${i}`] });
+    const done = await backup({ dbPath, dir, at: new Date(Date.UTC(2026, 11, 2, 4, 0, 0)) });
+    expect(done.file).toBe(join(dir, "sailing-20261202-040000.db"));
+    expect(done.bytes).toBeGreaterThan(0);
+    await live.execute({ sql: "ATTACH DATABASE ? AS copy", args: [done.file] });
+    expect((await live.execute("SELECT COUNT(*) FROM copy.captains")).rows[0][0]).toBe(50);
+    await live.execute("DETACH DATABASE copy");
+  });
+
+  it("names sort by time and only the newest copies stay", async () => {
+    expect(backupName(new Date(Date.UTC(2027, 0, 9, 7, 5, 3)))).toBe("sailing-20270109-070503.db");
+    for (const day of [3, 4, 5]) await backup({ dbPath, dir, keep: 10, at: new Date(Date.UTC(2026, 11, day)) });
+    writeFileSync(join(dir, "notes.txt"), "not a backup");
+    const last = await backup({ dbPath, dir, keep: 2, at: new Date(Date.UTC(2026, 11, 6)) });
+    expect(last.removed).toEqual(["sailing-20261202-040000.db", "sailing-20261203-000000.db", "sailing-20261204-000000.db"]);
+    expect(readdirSync(dir).sort()).toEqual(["notes.txt", "sailing-20261205-000000.db", "sailing-20261206-000000.db"]);
+  });
+
+  it("refuses a database that is not there, and never writes over a copy", async () => {
+    await expect(backup({ dbPath: join(folder, "missing.db"), dir })).rejects.toThrow("No database");
+    expect(existsSync(join(folder, "missing.db"))).toBe(false);
+    await expect(backup({ dbPath, dir, at: new Date(Date.UTC(2026, 11, 6)) })).rejects.toThrow("already exists");
+    await expect(backup({ dbPath, dir, keep: 0 })).rejects.toThrow("SN_BACKUP_KEEP");
   });
 });

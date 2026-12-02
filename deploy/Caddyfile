@@ -1,0 +1,7 @@
+# Caddy in front of the app (compose.yaml): it gets the https certificate for
+# SN_DOMAIN by itself, renews it, and sends plain http to https.
+# The app sets its own security headers and compresses its own answers.
+
+{$SN_DOMAIN} {
+	reverse_proxy app:8787
+}
